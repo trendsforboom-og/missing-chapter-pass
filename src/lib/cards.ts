@@ -11,7 +11,7 @@ import passLightFront from "@/assets/pass-light-front.png.asset.json";
 import { applyPalette, GIFEncoder, quantize } from "gifenc";
 
 const DISPLAY = '"Gloock", Georgia, serif';
-const TEXT_SERIF = '"Lora", Georgia, serif';
+const CERT_USER = '"Libre Baskerville", Georgia, serif';
 // Closest matches to the lettering on the organisers' artwork.
 const CERT_NAME = '"Caudex", Georgia, serif';
 const PASS_TEXT = '"Aref Ruqaa", Georgia, serif';
@@ -44,8 +44,8 @@ async function fontsReady() {
     await Promise.all(
       [
         `400 40px ${DISPLAY}`,
-        `400 40px ${TEXT_SERIF}`,
         `400 40px ${CERT_NAME}`,
+        `400 40px ${CERT_USER}`,
         `400 40px ${PASS_TEXT}`,
         `600 40px ${SERIF}`,
         `italic 500 40px ${SERIF}`,
@@ -174,8 +174,8 @@ export async function renderCertificate(person: CardPerson): Promise<Blob> {
   const nameSize = fitSize(ctx, person.name, 590, nameFont, 160, 40);
   text(ctx, person.name, 704, 795 - (160 - nameSize) * 0.3, nameFont(nameSize), GOLD);
 
-  const userFont = (s: number) => `400 ${s}px ${TEXT_SERIF}`;
-  const userSize = fitSize(ctx, person.username, 560, userFont, 37, 22);
+  const userFont = (s: number) => `400 ${s}px ${CERT_USER}`;
+  const userSize = fitSize(ctx, person.username, 560, userFont, 33, 20);
   text(ctx, person.username, 707, 853, userFont(userSize), WHITE);
   return toBlob(canvas);
 }
