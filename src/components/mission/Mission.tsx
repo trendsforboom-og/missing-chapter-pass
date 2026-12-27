@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 
 import { useMission } from "@/hooks/use-mission";
+import { formatName } from "@/lib/eligibility";
 
 import { Gate, Identity, Password, Transmission } from "./intro";
 import { Reveal, Terminated } from "./reveal";
@@ -35,7 +36,7 @@ export function Mission() {
         />
       );
     case "gate":
-      return <Gate name={state.name} onYes={() => go({ step: "password" })} />;
+      return <Gate name={formatName(state.name)} onYes={() => go({ step: "password" })} />;
     case "password":
       return <Password onUnlocked={(posterUrl) => go({ posterUrl, step: "transmission" })} />;
     case "transmission":

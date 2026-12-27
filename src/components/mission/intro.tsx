@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatName } from "@/lib/eligibility";
 import { unlockTransmission } from "@/lib/mission.functions";
 
 import { Eyebrow, GlitchLine, Stage, Typewriter } from "./ui";
@@ -24,7 +25,7 @@ export function Identity({
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (valid) onSubmit(name.trim(), username.trim());
+    if (valid) onSubmit(formatName(name), username.trim());
   }
 
   return (

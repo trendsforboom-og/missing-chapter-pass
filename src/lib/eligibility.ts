@@ -33,3 +33,11 @@ export function isEligible(username: string): boolean {
 export function displayUsername(username: string): string {
   return `@${username.trim().replace(/^@+/, "").trim()}`;
 }
+
+/** How a name is shown everywhere: each word starts with a capital, the rest is small. */
+export function formatName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/(^|\s)(\p{L})/gu, (_, gap: string, letter: string) => gap + letter.toUpperCase());
+}

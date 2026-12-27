@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import posterAsset from "@/assets/cast-boom-poster.jpg.asset.json";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
-import { displayUsername, isEligible } from "./eligibility";
+import { displayUsername, formatName, isEligible } from "./eligibility";
 
 function sha256(value: string) {
   return createHash("sha256").update(value, "utf8").digest();
@@ -29,7 +29,7 @@ export async function saveExperience(input: {
 }): Promise<boolean> {
   const eligible = isEligible(input.username);
   const { error } = await supabaseAdmin.from("experiences").insert({
-    name: input.name,
+    name: formatName(input.name),
     username: displayUsername(input.username),
     experience: input.experience,
     eligible,

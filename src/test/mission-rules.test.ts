@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { shareCaption } from "@/lib/captions";
-import { ELIGIBLE_USERNAMES, isEligible } from "@/lib/eligibility";
+import { ELIGIBLE_USERNAMES, formatName, isEligible } from "@/lib/eligibility";
 
 describe("Investigator Pass eligibility", () => {
   it("accepts every username on the list", () => {
@@ -33,5 +33,17 @@ describe("share caption", () => {
     expect(shareCaption(false)).toBe(
       "Successfully survived The Missing Chapter, here's my Certificate and a little peek into my experience~🕵🏻🫆\n\n#TheMissingChapter #besevboom #TrendsforBoom",
     );
+  });
+});
+
+describe("name on the cards", () => {
+  it("starts with a capital and keeps the rest small", () => {
+    expect(formatName("vris")).toBe("Vris");
+    expect(formatName("VRIS")).toBe("Vris");
+    expect(formatName("  nOVA. ")).toBe("Nova.");
+  });
+
+  it("capitalises each word of a longer name", () => {
+    expect(formatName("boom tharatorn")).toBe("Boom Tharatorn");
   });
 });

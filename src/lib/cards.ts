@@ -235,7 +235,7 @@ async function drawPassFront(
   }
 
   const passFont = (s: number) => `400 ${s}px ${PASS_TEXT}`;
-  const name = person.name.toUpperCase();
+  const name = person.name;
   const nameSize = fitSize(ctx, name, 350, passFont, 48, 20);
   text(ctx, name, 506, 517, passFont(nameSize), ink, "left");
   const userSize = fitSize(ctx, person.username, 350, passFont, 49, 20);

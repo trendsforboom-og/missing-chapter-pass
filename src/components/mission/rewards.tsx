@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCard, type RenderedCard } from "@/hooks/use-card";
@@ -30,14 +31,14 @@ import {
   type PassVariant,
 } from "@/lib/cards";
 import { canShareFilesNatively, deliverFiles, downloadBlob, shareNatively } from "@/lib/download";
-import { displayUsername, isEligible } from "@/lib/eligibility";
+import { displayUsername, formatName, isEligible } from "@/lib/eligibility";
 import { submitExperience } from "@/lib/mission.functions";
 import { cn } from "@/lib/utils";
 
 import { Eyebrow, Stage } from "./ui";
 
 function person(state: MissionState): CardPerson {
-  return { name: state.name, username: displayUsername(state.username) };
+  return { name: formatName(state.name), username: displayUsername(state.username) };
 }
 
 function CardImage({
@@ -363,7 +364,10 @@ export function Experience({
   );
 }
 
+type ShareKey = "certificate" | "experience" | "pass";
+
 interface ShareItem {
+  key: ShareKey;
   label: string;
   filename: string;
   type: string;
@@ -380,7 +384,6 @@ const SHARE_TARGETS = [
 export function Share({ state, onRestart }: { state: MissionState; onRestart: () => void }) {
   const who = person(state);
   const hasPass = state.passIssued;
-  const caption = shareCaption(hasPass);
   const base = `${who.name}|${who.username}`;
   const passKey = `${hasPass}|${state.variant}|${base}|${state.photo?.length ?? 0}`;
 
@@ -400,37 +403,46 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
 
   const items: ShareItem[] = useMemo(
     () => [
-      { label: "Certificate", filename: "missing-chapter-certificate.png", type: "image/png", ratio: "1 / 1", card: certificate },
+      { key: "certificate", label: "Certificate", filename: "missing-chapter-certificate.png", type: "image/png", ratio: "1 / 1", card: certificate },
+      { key: "experience", label: "Experience Card", filename: "missing-chapter-experience.png", type: "image/png", ratio: "1080 / 1350", card: experience },
       ...(hasPass
-        ? [
-            { label: "Investigator Pass", filename: "investigator-pass.png", type: "image/png", ratio: "886 / 1506", card: passFront },
-            { label: "Flipping pass (GIF)", filename: "investigator-pass-flip.gif", type: "image/gif", ratio: "886 / 1506", card: passGif },
-          ]
+        ? [{ key: "pass" as const, label: "Investigator Pass GIF", filename: "investigator-pass.gif", type: "image/gif", ratio: "886 / 1506", card: passGif }]
         : []),
-      { label: "My experience", filename: "missing-chapter-experience.png", type: "image/png", ratio: "1080 / 1350", card: experience },
     ],
-    [certificate, passFront, passGif, experience, hasPass],
+    [certificate, passGif, experience, hasPass],
   );
-  const allReady = items.every((item) => item.card);
+
+  const [mode, setMode] = useState<"everything" | "custom">("everything");
+  const [picked, setPicked] = useState<Record<ShareKey, boolean>>({
+    certificate: true,
+    experience: true,
+    pass: true,
+  });
+  const chosen = useMemo(
+    () => (mode === "everything" ? items : items.filter((item) => picked[item.key])),
+    [items, mode, picked],
+  );
+  const chosenReady = chosen.length > 0 && chosen.every((item) => item.card);
+  const caption = shareCaption(chosen.some((item) => item.key === "pass"));
 
   // The zip is built ahead of the click so the download starts immediately.
   const [zip, setZip] = useState<Blob | null>(null);
   useEffect(() => {
     setZip(null);
-    if (!allReady) return;
+    if (!chosenReady) return;
     let cancelled = false;
     const archive = new JSZip();
-    for (const item of items) if (item.card) archive.file(item.filename, item.card.blob);
+    for (const item of chosen) if (item.card) archive.file(item.filename, item.card.blob);
     void archive.generateAsync({ type: "blob", compression: "STORE" }).then((blob) => {
       if (!cancelled) setZip(blob);
     });
     return () => {
       cancelled = true;
     };
-  }, [items, allReady]);
+  }, [chosen, chosenReady]);
 
   function files() {
-    return items.flatMap((item) =>
+    return chosen.flatMap((item) =>
       item.card ? [new File([item.card.blob], item.filename, { type: item.type })] : [],
     );
   }
@@ -447,12 +459,17 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
   }
 
   /**
-   * Phones: the share menu opens with the cards attached, and the caption is on the clipboard
-   * for apps that drop it. Computers: the link opens the app and the caption is copied.
+   * Phones: the share menu opens with the chosen cards attached, and the caption is on the
+   * clipboard for apps that drop it. Computers: the link opens the app and the caption is copied.
    */
   function shareTo(e: MouseEvent<HTMLAnchorElement>, app: string, url: string) {
+    if (chosen.length === 0) {
+      e.preventDefault();
+      toast.error("Pick at least one thing to share.");
+      return;
+    }
     const attached = files();
-    if (allReady && canShareFilesNatively(attached)) {
+    if (chosenReady && canShareFilesNatively(attached)) {
       e.preventDefault();
       void copyCaption(false);
       void shareNatively(attached, caption).then((opened) => {
@@ -475,6 +492,10 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
   }
 
   async function shareAnywhere() {
+    if (chosen.length === 0) {
+      toast.error("Pick at least one thing to share.");
+      return;
+    }
     void copyCaption(false);
     const shared = await shareNatively(files(), caption);
     if (!shared) await copyCaption();
@@ -485,24 +506,99 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
       <Eyebrow>Mission complete</Eyebrow>
       <h1 className="mt-4 font-display text-4xl sm:text-5xl">Show the world</h1>
       <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-        Thank you, {who.name}. Download your cards and share them with the caption below.
+        Thank you, {who.name}. Choose what you want to share, then post it with the caption below.
       </p>
 
-      <ul className="mt-10 grid grid-cols-2 items-start gap-5">
-        {items.map((item) => (
-          <li key={item.filename} className="flex flex-col gap-3">
-            <CardImage card={item.card} alt={item.label} ratio={item.ratio} />
-            <Button
-              variant="transmit"
-              size="sm"
-              disabled={!item.card}
-              onClick={() => item.card && downloadBlob(item.card.blob, item.filename)}
-              className="h-auto min-h-9 whitespace-normal py-2 tracking-[0.15em]"
-            >
-              <Download /> {item.label}
-            </Button>
-          </li>
+      <div role="group" aria-label="What to share" className="mt-8 grid grid-cols-2 gap-3">
+        {(
+          [
+            ["everything", "Share Everything"],
+            ["custom", "Custom"],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            key={value}
+            variant={mode === value ? "signal" : "transmit"}
+            size="xl"
+            aria-pressed={mode === value}
+            onClick={() => setMode(value)}
+            className="h-auto min-h-12 whitespace-normal py-3"
+          >
+            {label}
+          </Button>
         ))}
+      </div>
+
+      {mode === "custom" && (
+        <ul className="mt-4 space-y-2 border border-border bg-card/60 p-4">
+          {items.map((item) => (
+            <li key={item.key}>
+              <label className="flex min-h-10 cursor-pointer items-center gap-3 text-sm">
+                <Checkbox
+                  checked={picked[item.key]}
+                  onCheckedChange={(value) =>
+                    setPicked((prev) => ({ ...prev, [item.key]: value === true }))
+                  }
+                />
+                {item.label}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <ul className="mt-10 space-y-10">
+        {items.map((item) => {
+          const included = chosen.includes(item);
+          return (
+            <li
+              key={item.key}
+              data-testid={`preview-${item.key}`}
+              data-included={included}
+              className={cn("flex flex-col gap-3 transition-opacity", !included && "opacity-40")}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <Eyebrow>{item.label}</Eyebrow>
+                {!included && (
+                  <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+                    Not sharing
+                  </span>
+                )}
+              </div>
+              <CardImage
+                card={item.card}
+                alt={item.label}
+                ratio={item.ratio}
+                className={item.key === "pass" ? "mx-auto max-w-64" : ""}
+              />
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
+                <Button
+                  variant="transmit"
+                  size="sm"
+                  disabled={!item.card}
+                  onClick={() => item.card && downloadBlob(item.card.blob, item.filename)}
+                  className={cn(
+                    "h-auto min-h-9 whitespace-normal py-2 tracking-[0.15em]",
+                    item.key !== "pass" && "sm:col-span-2",
+                  )}
+                >
+                  <Download /> Download {item.label}
+                </Button>
+                {item.key === "pass" && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={!passFront}
+                    onClick={() => passFront && downloadBlob(passFront.blob, "investigator-pass.png")}
+                    className="h-auto min-h-9 whitespace-normal py-2 tracking-[0.15em]"
+                  >
+                    <Download /> Still picture
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
       <Button
@@ -512,9 +608,9 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
         onClick={() =>
           zip && void deliverFiles(files(), { blob: zip, filename: "the-missing-chapter.zip" })
         }
-        className="mt-8"
+        className="mt-10"
       >
-        <Download /> Download all
+        <Download /> {mode === "everything" ? "Download everything" : "Download selected"}
       </Button>
 
       <section className="mt-12 border-t border-border pt-8">
@@ -551,7 +647,7 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
           </Button>
         </div>
         <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-          On a phone, these open your share menu with the cards attached. On a computer, they
+          On a phone, these open your share menu with what you chose attached. On a computer, they
           open the app with your caption copied — add the cards you downloaded there.
         </p>
       </section>
