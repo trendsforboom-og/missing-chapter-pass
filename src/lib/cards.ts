@@ -8,10 +8,13 @@ import passDarkBack from "@/assets/pass-dark-back.webp.asset.json";
 import passDarkFront from "@/assets/pass-dark-front.png.asset.json";
 import passLightBack from "@/assets/pass-light-back.webp.asset.json";
 import passLightFront from "@/assets/pass-light-front.png.asset.json";
+import { applyPalette, GIFEncoder, quantize } from "gifenc";
 
 const DISPLAY = '"Gloock", Georgia, serif';
 const TEXT_SERIF = '"Lora", Georgia, serif';
-const CAPS = '"Bellefair", Georgia, serif';
+// Closest matches to the lettering on the organisers' artwork.
+const CERT_NAME = '"Caudex", Georgia, serif';
+const PASS_TEXT = '"Aref Ruqaa", Georgia, serif';
 const SERIF = '"Cormorant Garamond", Georgia, serif';
 const MONO = '"Space Mono", ui-monospace, monospace';
 const HASHTAGS = "#TheMissingChapter  #besevboom  #TrendsforBoom";
@@ -41,8 +44,9 @@ async function fontsReady() {
     await Promise.all(
       [
         `400 40px ${DISPLAY}`,
-        `500 40px ${TEXT_SERIF}`,
-        `400 40px ${CAPS}`,
+        `400 40px ${TEXT_SERIF}`,
+        `400 40px ${CERT_NAME}`,
+        `400 40px ${PASS_TEXT}`,
         `600 40px ${SERIF}`,
         `italic 500 40px ${SERIF}`,
         `400 20px ${MONO}`,
@@ -166,21 +170,21 @@ export async function renderCertificate(person: CardPerson): Promise<Blob> {
   const { canvas, ctx } = makeCanvas(art.naturalWidth, art.naturalHeight);
   ctx.drawImage(art, 0, 0);
 
-  const nameFont = (s: number) => `400 ${s}px ${DISPLAY}`;
-  const nameSize = fitSize(ctx, person.name, 590, nameFont, 150, 40);
-  text(ctx, person.name, 704, 795 - (150 - nameSize) * 0.3, nameFont(nameSize), GOLD);
+  const nameFont = (s: number) => `400 ${s}px ${CERT_NAME}`;
+  const nameSize = fitSize(ctx, person.name, 590, nameFont, 160, 40);
+  text(ctx, person.name, 704, 795 - (160 - nameSize) * 0.3, nameFont(nameSize), GOLD);
 
-  const userFont = (s: number) => `500 ${s}px ${TEXT_SERIF}`;
-  const userSize = fitSize(ctx, person.username, 560, userFont, 40, 22);
+  const userFont = (s: number) => `400 ${s}px ${TEXT_SERIF}`;
+  const userSize = fitSize(ctx, person.username, 560, userFont, 37, 22);
   text(ctx, person.username, 707, 853, userFont(userSize), WHITE);
   return toBlob(canvas);
 }
 
-export async function renderPassFront(
+async function drawPassFront(
   person: CardPerson,
   variant: PassVariant,
   photoSrc: string | null,
-): Promise<Blob> {
+): Promise<HTMLCanvasElement> {
   const [art] = await Promise.all([loadImage(PASS_ART[variant].front), fontsReady()]);
   const { canvas, ctx } = makeCanvas(art.naturalWidth, art.naturalHeight);
   ctx.drawImage(art, 0, 0);
@@ -217,22 +221,73 @@ export async function renderPassFront(
     }
   }
 
-  const capsFont = (s: number) => `400 ${s}px ${CAPS}`;
+  const passFont = (s: number) => `400 ${s}px ${PASS_TEXT}`;
   const name = person.name.toUpperCase();
-  const nameSize = fitSize(ctx, name, 350, capsFont, 50, 20);
-  text(ctx, name, 507, 517, capsFont(nameSize), ink, "left");
-  const userSize = fitSize(ctx, person.username, 350, capsFont, 46, 20);
-  text(ctx, person.username, 510, 642, capsFont(userSize), ink, "left");
+  const nameSize = fitSize(ctx, name, 350, passFont, 48, 20);
+  text(ctx, name, 506, 517, passFont(nameSize), ink, "left");
+  const userSize = fitSize(ctx, person.username, 350, passFont, 49, 20);
+  text(ctx, person.username, 509, 643, passFont(userSize), ink, "left");
 
   text(ctx, `No. ${passNumber(person.username)}`, 668, 1468, `400 24px ${MONO}`, WHITE);
-  return toBlob(canvas);
+  return canvas;
 }
 
-export async function renderPassBack(variant: PassVariant): Promise<Blob> {
-  const art = await loadImage(PASS_ART[variant].back);
-  const { canvas, ctx } = makeCanvas(art.naturalWidth, art.naturalHeight);
-  ctx.drawImage(art, 0, 0);
-  return toBlob(canvas);
+export async function renderPassFront(
+  person: CardPerson,
+  variant: PassVariant,
+  photoSrc: string | null,
+): Promise<Blob> {
+  return toBlob(await drawPassFront(person, variant, photoSrc));
+}
+
+/** A looping animation of the pass turning from front to back and round again. */
+export async function renderPassGif(
+  person: CardPerson,
+  variant: PassVariant,
+  photoSrc: string | null,
+): Promise<Blob> {
+  const [front, back] = await Promise.all([
+    drawPassFront(person, variant, photoSrc),
+    loadImage(PASS_ART[variant].back),
+  ]);
+  const W = 360;
+  const H = Math.round((W * front.height) / front.width);
+  const { ctx } = makeCanvas(W, H);
+
+  function frame(angle: number) {
+    const c = Math.cos(angle);
+    const face = c >= 0 ? front : back;
+    const width = Math.max(2, Math.round(W * Math.abs(c)));
+    const x = Math.round((W - width) / 2);
+    ctx.fillStyle = NIGHT;
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(face, x, 0, width, H);
+    ctx.fillStyle = `rgba(0, 0, 0, ${(1 - Math.abs(c)) * 0.5})`;
+    ctx.fillRect(x, 0, width, H);
+    return ctx.getImageData(0, 0, W, H).data;
+  }
+
+  // One palette from both faces keeps the colours steady through the turn.
+  const frontPixels = frame(0);
+  const backPixels = frame(Math.PI);
+  const both = new Uint8ClampedArray(frontPixels.length + backPixels.length);
+  both.set(frontPixels, 0);
+  both.set(backPixels, frontPixels.length);
+  const palette = quantize(both, 256);
+
+  const TURN = 10;
+  const gif = GIFEncoder();
+  for (const half of [0, 1]) {
+    for (let i = 0; i < TURN; i += 1) {
+      const pixels = frame(Math.PI * (half + i / TURN));
+      gif.writeFrame(applyPalette(pixels, palette), W, H, {
+        palette,
+        delay: i === 0 ? 1500 : 45,
+      });
+    }
+  }
+  gif.finish();
+  return new Blob([gif.bytes().slice()], { type: "image/gif" });
 }
 
 export async function renderExperience(person: CardPerson, experience: string): Promise<Blob> {

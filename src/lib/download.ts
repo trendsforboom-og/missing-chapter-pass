@@ -30,7 +30,12 @@ export async function deliverFiles(files: File[], fallback: { blob: Blob; filena
   downloadBlob(fallback.blob, fallback.filename);
 }
 
-/** Shares images plus caption through the phone's share sheet. False when not possible. */
+/** True when this device can hand files to its share menu (phones and tablets). */
+export function canShareFilesNatively(files: File[]) {
+  return files.length > 0 && canShareFiles(files);
+}
+
+/** Opens the device's share menu with the files and caption. False when it could not open. */
 export async function shareNatively(files: File[], text: string): Promise<boolean> {
   if (typeof navigator.share !== "function") return false;
   try {

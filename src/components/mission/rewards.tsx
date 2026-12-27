@@ -1,8 +1,16 @@
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import JSZip from "jszip";
-import { Check, Copy, Download, ImagePlus, Share2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Check, Copy, Download, ImagePlus, RefreshCw, Share2 } from "lucide-react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type MouseEvent,
+} from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,13 +23,13 @@ import {
   PASS_ART,
   renderCertificate,
   renderExperience,
-  renderPassBack,
   renderPassFront,
+  renderPassGif,
   shrinkPhoto,
   type CardPerson,
   type PassVariant,
 } from "@/lib/cards";
-import { deliverFiles, downloadBlob, shareNatively } from "@/lib/download";
+import { canShareFilesNatively, deliverFiles, downloadBlob, shareNatively } from "@/lib/download";
 import { displayUsername, isEligible } from "@/lib/eligibility";
 import { submitExperience } from "@/lib/mission.functions";
 import { cn } from "@/lib/utils";
@@ -131,19 +139,17 @@ function PassChoice({
   index: number;
   onSelect: () => void;
 }) {
-  const [flipped, setFlipped] = useState(false);
+  // Cards are dealt face down, turn over by themselves, and can then be flipped by hand.
+  const [showFront, setShowFront] = useState(false);
   useEffect(() => {
-    const id = setTimeout(() => setFlipped(true), 1300 + index * 250);
+    const id = setTimeout(() => setShowFront(true), 1300 + index * 250);
     return () => clearTimeout(id);
   }, [index]);
+  const label = variant === "light" ? "Light" : "Dark";
 
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      aria-label={`${variant === "light" ? "Light" : "Dark"} pass`}
-      onClick={onSelect}
-      className="card-deal block w-full [perspective:1200px] focus-visible:outline-hidden"
+    <div
+      className="card-deal"
       style={
         {
           "--delay": `${index * 220}ms`,
@@ -152,40 +158,60 @@ function PassChoice({
         } as CSSProperties
       }
     >
-      <div
+      <button
+        type="button"
+        aria-pressed={selected}
+        aria-label={`${label} pass`}
+        onClick={() => {
+          // The first tap picks this pass; tapping the chosen pass turns it over.
+          if (selected) setShowFront((f) => !f);
+          else onSelect();
+        }}
         className={cn(
-          "relative aspect-[886/1506] w-full transition-transform duration-700 [transform-style:preserve-3d]",
-          flipped && "[transform:rotateY(180deg)]",
+          "block w-full rounded-lg ring-offset-4 ring-offset-background [perspective:1200px] focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring",
+          selected ? "ring-3 ring-gold" : "opacity-70",
         )}
       >
-        <img
-          src={PASS_ART[variant].back}
-          alt=""
-          className="absolute inset-0 size-full rounded-lg [backface-visibility:hidden]"
-        />
         <div
+          data-testid={`pass-${variant}`}
+          data-side={showFront ? "front" : "back"}
           className={cn(
-            "absolute inset-0 overflow-hidden rounded-lg ring-offset-4 ring-offset-background [backface-visibility:hidden] [transform:rotateY(180deg)]",
-            selected ? "ring-3 ring-gold" : "opacity-70",
+            "relative aspect-[886/1506] w-full transition-transform duration-700 [transform-style:preserve-3d]",
+            showFront && "[transform:rotateY(180deg)]",
           )}
         >
-          {card ? (
-            <img src={card.url} alt="" className="size-full" />
-          ) : (
-            <img src={PASS_ART[variant].front} alt="" className="size-full" />
-          )}
+          <img
+            src={PASS_ART[variant].back}
+            alt=""
+            className="absolute inset-0 size-full rounded-lg [backface-visibility:hidden]"
+          />
+          <img
+            src={card ? card.url : PASS_ART[variant].front}
+            alt=""
+            className="absolute inset-0 size-full rounded-lg [backface-visibility:hidden] [transform:rotateY(180deg)]"
+          />
         </div>
+      </button>
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <span
+          className={cn(
+            "flex items-center gap-2 text-xs uppercase tracking-[0.25em]",
+            selected ? "text-gold" : "text-muted-foreground",
+          )}
+        >
+          {selected && <Check aria-hidden className="size-4" />}
+          {variant}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Flip ${variant} pass`}
+          onClick={() => setShowFront((f) => !f)}
+        >
+          <RefreshCw /> Flip
+        </Button>
       </div>
-      <span
-        className={cn(
-          "mt-4 flex items-center justify-center gap-2 text-xs uppercase tracking-[0.25em]",
-          selected ? "text-gold" : "text-muted-foreground",
-        )}
-      >
-        {selected && <Check aria-hidden className="size-4" />}
-        {variant}
-      </span>
-    </button>
+    </div>
   );
 }
 
@@ -218,7 +244,8 @@ export function Pass({
       <Eyebrow>You're on the list</Eyebrow>
       <h1 className="mt-4 font-display text-4xl sm:text-5xl">Your Investigator Pass</h1>
       <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-        Add your favourite picture, then choose which pass you want issued to {who.username}.
+        Add your favourite picture, then choose which pass you want issued to {who.username}. Tap
+        a pass to pick it, and tap it again to flip it over.
       </p>
 
       <div className="mt-10 grid grid-cols-2 gap-4 sm:gap-8">
@@ -339,24 +366,32 @@ export function Experience({
 interface ShareItem {
   label: string;
   filename: string;
+  type: string;
   ratio: string;
   card: RenderedCard | null;
 }
+
+const SHARE_TARGETS = [
+  { app: "X", url: (caption: string) => `https://x.com/intent/post?text=${encodeURIComponent(caption)}` },
+  { app: "Instagram", url: () => "https://www.instagram.com/" },
+  { app: "TikTok", url: () => "https://www.tiktok.com/upload" },
+] as const;
 
 export function Share({ state, onRestart }: { state: MissionState; onRestart: () => void }) {
   const who = person(state);
   const hasPass = state.passIssued;
   const caption = shareCaption(hasPass);
   const base = `${who.name}|${who.username}`;
+  const passKey = `${hasPass}|${state.variant}|${base}|${state.photo?.length ?? 0}`;
 
   const certificate = useCard(() => renderCertificate(who), base);
   const passFront = useCard(
     hasPass ? () => renderPassFront(who, state.variant, state.photo) : null,
-    `${hasPass}|${state.variant}|${base}|${state.photo?.length ?? 0}`,
+    passKey,
   );
-  const passBack = useCard(
-    hasPass ? () => renderPassBack(state.variant) : null,
-    `${hasPass}|${state.variant}`,
+  const passGif = useCard(
+    hasPass ? () => renderPassGif(who, state.variant, state.photo) : null,
+    passKey,
   );
   const experience = useCard(
     () => renderExperience(who, state.experience),
@@ -365,16 +400,16 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
 
   const items: ShareItem[] = useMemo(
     () => [
-      { label: "Certificate", filename: "missing-chapter-certificate.png", ratio: "1 / 1", card: certificate },
+      { label: "Certificate", filename: "missing-chapter-certificate.png", type: "image/png", ratio: "1 / 1", card: certificate },
       ...(hasPass
         ? [
-            { label: "Investigator Pass", filename: "investigator-pass-front.png", ratio: "886 / 1506", card: passFront },
-            { label: "Pass — back", filename: "investigator-pass-back.png", ratio: "886 / 1506", card: passBack },
+            { label: "Investigator Pass", filename: "investigator-pass.png", type: "image/png", ratio: "886 / 1506", card: passFront },
+            { label: "Flipping pass (GIF)", filename: "investigator-pass-flip.gif", type: "image/gif", ratio: "886 / 1506", card: passGif },
           ]
         : []),
-      { label: "My experience", filename: "missing-chapter-experience.png", ratio: "1080 / 1350", card: experience },
+      { label: "My experience", filename: "missing-chapter-experience.png", type: "image/png", ratio: "1080 / 1350", card: experience },
     ],
-    [certificate, passFront, passBack, experience, hasPass],
+    [certificate, passFront, passGif, experience, hasPass],
   );
   const allReady = items.every((item) => item.card);
 
@@ -396,7 +431,7 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
 
   function files() {
     return items.flatMap((item) =>
-      item.card ? [new File([item.card.blob], item.filename, { type: "image/png" })] : [],
+      item.card ? [new File([item.card.blob], item.filename, { type: item.type })] : [],
     );
   }
 
@@ -406,19 +441,41 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
       if (announce) toast.success("Caption copied.");
       return true;
     } catch {
-      toast.error("Couldn't copy — press and hold the caption to copy it.");
+      if (announce) toast.error("Couldn't copy — press and hold the caption to copy it.");
       return false;
     }
   }
 
-  function openAndCopy(url: string, app: string) {
-    window.open(url, "_blank", "noopener,noreferrer");
+  /**
+   * Phones: the share menu opens with the cards attached, and the caption is on the clipboard
+   * for apps that drop it. Computers: the link opens the app and the caption is copied.
+   */
+  function shareTo(e: MouseEvent<HTMLAnchorElement>, app: string, url: string) {
+    const attached = files();
+    if (allReady && canShareFilesNatively(attached)) {
+      e.preventDefault();
+      void copyCaption(false);
+      void shareNatively(attached, caption).then((opened) => {
+        if (opened) {
+          toast.success(`Pick ${app} in the menu — your caption is copied, paste it in.`);
+        } else {
+          window.open(url, "_blank", "noopener,noreferrer");
+          toast.message(`Download your cards and add them in ${app}. Your caption is copied.`);
+        }
+      });
+      return;
+    }
     void copyCaption(false).then((ok) => {
-      if (ok) toast.success(`Caption copied — add your downloaded cards in ${app} and paste it.`);
+      toast.message(
+        ok
+          ? `Caption copied — add your downloaded cards in ${app} and paste it.`
+          : `Add your downloaded cards in ${app} and copy the caption from this page.`,
+      );
     });
   }
 
   async function shareAnywhere() {
+    void copyCaption(false);
     const shared = await shareNatively(files(), caption);
     if (!shared) await copyCaption();
   }
@@ -431,7 +488,7 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
         Thank you, {who.name}. Download your cards and share them with the caption below.
       </p>
 
-      <ul className={cn("mt-10 grid gap-5", hasPass ? "grid-cols-2" : "sm:grid-cols-2")}>
+      <ul className="mt-10 grid grid-cols-2 items-start gap-5">
         {items.map((item) => (
           <li key={item.filename} className="flex flex-col gap-3">
             <CardImage card={item.card} alt={item.label} ratio={item.ratio} />
@@ -474,33 +531,29 @@ export function Share({ state, onRestart }: { state: MissionState; onRestart: ()
           {caption}
         </p>
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Button
-            variant="transmit"
-            size="xl"
-            onClick={() =>
-              openAndCopy(`https://x.com/intent/post?text=${encodeURIComponent(caption)}`, "X")
-            }
-          >
-            X
-          </Button>
-          <Button
-            variant="transmit"
-            size="xl"
-            onClick={() => openAndCopy("https://www.instagram.com/", "Instagram")}
-          >
-            Instagram
-          </Button>
-          <Button
-            variant="transmit"
-            size="xl"
-            onClick={() => openAndCopy("https://www.tiktok.com/upload", "TikTok")}
-          >
-            TikTok
-          </Button>
+          {SHARE_TARGETS.map((target) => {
+            const url = target.url(caption);
+            return (
+              <Button key={target.app} asChild variant="transmit" size="xl">
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => shareTo(e, target.app, url)}
+                >
+                  {target.app}
+                </a>
+              </Button>
+            );
+          })}
           <Button variant="transmit" size="xl" onClick={() => void shareAnywhere()}>
             <Share2 /> More
           </Button>
         </div>
+        <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
+          On a phone, these open your share menu with the cards attached. On a computer, they
+          open the app with your caption copied — add the cards you downloaded there.
+        </p>
       </section>
 
       <button
