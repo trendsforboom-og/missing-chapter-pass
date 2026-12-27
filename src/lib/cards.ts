@@ -4,6 +4,7 @@
 // the positions below are measured on that artwork.
 
 import certificateArt from "@/assets/certificate-template.png.asset.json";
+import higuenFont from "@/assets/higuen-serif.otf.asset.json";
 import passDarkBack from "@/assets/pass-dark-back.webp.asset.json";
 import passDarkFront from "@/assets/pass-dark-front.png.asset.json";
 import passLightBack from "@/assets/pass-light-back.webp.asset.json";
@@ -12,8 +13,9 @@ import { applyPalette, GIFEncoder, quantize } from "gifenc";
 
 const DISPLAY = '"Gloock", Georgia, serif';
 const CERT_USER = '"Libre Baskerville", Georgia, serif';
-// Closest matches to the lettering on the organisers' artwork.
-const CERT_NAME = '"Caudex", Georgia, serif';
+// Higuen is the organisers' own font file; Caudex only covers a failed load.
+const CERT_NAME = '"Higuen", "Caudex", Georgia, serif';
+// Closest match to Kingred Modern, the lettering on the pass artwork.
 const PASS_TEXT = '"Aref Ruqaa", Georgia, serif';
 const SERIF = '"Cormorant Garamond", Georgia, serif';
 const MONO = '"Space Mono", ui-monospace, monospace';
@@ -38,8 +40,19 @@ export const PASS_ART: Record<PassVariant, { front: string; back: string }> = {
   dark: { front: passDarkFront.url, back: passDarkBack.url },
 };
 
+let higuenLoaded = false;
+
 async function fontsReady() {
   if (!("fonts" in document)) return;
+  try {
+    if (!higuenLoaded) {
+      const face = new FontFace("Higuen", `url(${higuenFont.url})`);
+      document.fonts.add(await face.load());
+      higuenLoaded = true;
+    }
+  } catch {
+    // The look-alike stands in.
+  }
   try {
     await Promise.all(
       [
@@ -171,8 +184,8 @@ export async function renderCertificate(person: CardPerson): Promise<Blob> {
   ctx.drawImage(art, 0, 0);
 
   const nameFont = (s: number) => `400 ${s}px ${CERT_NAME}`;
-  const nameSize = fitSize(ctx, person.name, 590, nameFont, 160, 40);
-  text(ctx, person.name, 704, 795 - (160 - nameSize) * 0.3, nameFont(nameSize), GOLD);
+  const nameSize = fitSize(ctx, person.name, 560, nameFont, 170, 40);
+  text(ctx, person.name, 704, 795 - (170 - nameSize) * 0.3, nameFont(nameSize), GOLD);
 
   const userFont = (s: number) => `400 ${s}px ${CERT_USER}`;
   const userSize = fitSize(ctx, person.username, 560, userFont, 33, 20);
