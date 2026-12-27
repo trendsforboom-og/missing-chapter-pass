@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The whole experience is one page (`src/routes/index.tsx`) driven by a step machine in `src/hooks/use-mission.ts`; add a step there rather than a new route. Why: the flow is linear and progress is kept in the browser between visits.
+- The certificate, pass and experience card are drawn on a canvas in `src/lib/cards.ts` and the same image is shown and downloaded. Why: preview and file can never differ. Text positions there are measured on the artwork templates in `src/assets`; re-measure when artwork changes.
+- The mission password lives in the `MISSION_PASSWORD` secret and is checked in a server function, which is also the only source of the poster URL. Why: neither should ship in browser code.
+- Experiences are written only by the server (service role); the table has no browser access. Why: visitors have no accounts.
